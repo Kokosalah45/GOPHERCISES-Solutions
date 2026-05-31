@@ -25,9 +25,15 @@ type ProgramFlags struct {
 
 func getProgramFlags() *ProgramFlags {
 	flag.Parse()
-	programFlags := new(ProgramFlags)
-	programFlags.path = *problemsFilePath
-	return programFlags
+
+	if *problemsFilePath == DEFAULT_PROBLEMS_FILE_PATH {
+		flag.Usage()
+		log.Fatalln("FILE NAME IS NOT PROVIDED")
+	}
+
+	return &ProgramFlags{
+		path: *problemsFilePath,
+	}
 }
 
 func main() {
@@ -40,17 +46,13 @@ func main() {
 
 	filePath := programFlags.path
 
-	if filePath == DEFAULT_PROBLEMS_FILE_PATH {
-		log.Fatalln("FILE NAME IS NOT PROVIDED")
-	}
-
-	fileExtension := strings.Split(programFlags.path, ".")[1]
+	fileExtension := strings.Split(filePath, ".")[1]
 
 	if fileExtension != string(ACCEPTED_FILE_EXTENSION) {
 		log.Fatalln("FILE MUST BE CSV FILE")
 	}
 
-	problemsFile, err := os.Open(programFlags.path)
+	problemsFile, err := os.Open(filePath)
 
 	if err != nil {
 		log.Fatal(err)
