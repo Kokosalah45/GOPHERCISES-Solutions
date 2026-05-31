@@ -38,35 +38,52 @@ func getProgramFlags() *ProgramFlags {
 	}
 }
 
+func answerInput() <-chan string {
+	reader := bufio.NewReader(os.Stdin)
+
+	answerChan := make(chan string, 1)
+
+	go func() {
+		input, _, err := reader.ReadLine()
+		if err != nil {
+			answerChan <- ""
+			return
+		}
+		answerChan <- string(input)
+	}()
+
+	return answerChan
+
+}
+
 func gameRunner(ctx context.Context, questionChan <-chan []string) <-chan []int {
 	answersCounter := make([]int, 2)
-	doneChan := make(chan []int)
-	reader := bufio.NewReader(os.Stdin)
+	doneChan := make(chan []int, 1)
 
 	go func() {
 		for {
 			select {
+			case <-ctx.Done():
+				doneChan <- answersCounter
+				return
 			case questionStatement := <-questionChan:
 				question := questionStatement[0]
 				correctAnswer := questionStatement[1]
 				fmt.Fprintf(os.Stdout, "%s : ", question)
-
-				input, _, err := reader.ReadLine()
-
-				if err != nil {
-					log.Fatalln(err)
+				answerChan := answerInput()
+				select {
+				case <-ctx.Done():
+					doneChan <- answersCounter
+					return
+				case input := <-answerChan:
+					if strings.TrimSpace(input) == strings.TrimSpace(correctAnswer) {
+						answersCounter[0]++
+					} else {
+						answersCounter[1]++
+					}
 				}
-
-				if strings.TrimSpace(string(input)) == strings.TrimSpace(correctAnswer) {
-					answersCounter[0]++
-				} else {
-					answersCounter[1]++
-				}
-			case <-ctx.Done():
-				close(doneChan)
 			}
 		}
-
 	}()
 
 	return doneChan
@@ -104,7 +121,7 @@ func main() {
 		log.Fatalln(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*3)
 
 	defer func() {
 		cancel()
@@ -112,17 +129,17 @@ func main() {
 
 	questionChan := make(chan []string)
 
-	doneChan := gameRunner(ctx, questionChan)
+	answersChan := gameRunner(ctx, questionChan)
 
 	for _, val := range problems {
-		for {
-			select {
-			case questionChan <- val:
-			case answers := <-doneChan:
-				fmt.Printf("Correct: %v, Wrong: %v \n", answers[0], answers[1])
-
-			}
+		select {
+		case questionChan <- val:
+		case answers := <-answersChan:
+			fmt.Printf("\n TIMEOUT: Correct: %v, Wrong: %v \n", answers[0], answers[1])
+			os.Exit(0)
 		}
 	}
 
+	answers := <-answersChan
+	fmt.Printf("Correct: %v, Wrong: %v \n", answers[0], answers[1])
 }
