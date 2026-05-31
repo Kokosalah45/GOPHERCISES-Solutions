@@ -2,12 +2,14 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/csv"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"strings"
+	"time"
 )
 
 const (
@@ -36,6 +38,40 @@ func getProgramFlags() *ProgramFlags {
 	}
 }
 
+func gameRunner(ctx context.Context, questionChan <-chan []string) <-chan []int {
+	answersCounter := make([]int, 2)
+	doneChan := make(chan []int)
+	reader := bufio.NewReader(os.Stdin)
+
+	go func() {
+		for {
+			select {
+			case questionStatement := <-questionChan:
+				question := questionStatement[0]
+				correctAnswer := questionStatement[1]
+				fmt.Fprintf(os.Stdout, "%s : ", question)
+
+				input, _, err := reader.ReadLine()
+
+				if err != nil {
+					log.Fatalln(err)
+				}
+
+				if strings.TrimSpace(string(input)) == strings.TrimSpace(correctAnswer) {
+					answersCounter[0]++
+				} else {
+					answersCounter[1]++
+				}
+			case <-ctx.Done():
+				close(doneChan)
+			}
+		}
+
+	}()
+
+	return doneChan
+}
+
 func main() {
 
 	programFlags := getProgramFlags()
@@ -61,7 +97,6 @@ func main() {
 	defer problemsFile.Close()
 
 	problemsReader := csv.NewReader(problemsFile)
-	reader := bufio.NewReader(os.Stdin)
 
 	problems, err := problemsReader.ReadAll()
 
@@ -69,27 +104,25 @@ func main() {
 		log.Fatalln(err)
 	}
 
-	answersCounter := make([]int, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+
+	defer func() {
+		cancel()
+	}()
+
+	questionChan := make(chan []string)
+
+	doneChan := gameRunner(ctx, questionChan)
 
 	for _, val := range problems {
+		for {
+			select {
+			case questionChan <- val:
+			case answers := <-doneChan:
+				fmt.Printf("Correct: %v, Wrong: %v \n", answers[0], answers[1])
 
-		question := val[0]
-		correctAnswer := val[1]
-		fmt.Fprintf(os.Stdout, "%s : ", question)
-
-		input, _, err := reader.ReadLine()
-
-		if err != nil {
-			log.Fatalln(err)
+			}
 		}
-
-		if strings.TrimSpace(string(input)) == strings.TrimSpace(correctAnswer) {
-			answersCounter[0]++
-		} else {
-			answersCounter[1]++
-		}
-
 	}
 
-	fmt.Printf("Correct: %v, Wrong: %v \n", answersCounter[0], answersCounter[1])
 }
